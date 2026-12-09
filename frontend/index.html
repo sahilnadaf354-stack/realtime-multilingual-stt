@@ -43,7 +43,7 @@
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight bg-gradient-to-r from-white via-indigo-200 to-indigo-400 bg-clip-text text-transparent">
             Procucev Multilingual Speech-to-Text
           </h1>
-          <p class="text-xs text-slate-400">Self-Hosted Faster-Whisper Engine • Hindi + English Live Streaming • PostgreSQL CRUD</p>
+          <p class="text-xs text-slate-400">Self-Hosted Faster-Whisper Engine (99 Languages) • Live Streaming • PostgreSQL CRUD</p>
         </div>
       </div>
 
@@ -64,8 +64,23 @@
           <input id="sessionTitle" type="text" placeholder="Session title (e.g., Product Standup / Client Call)"
             class="flex-1 bg-slate-950/90 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition" />
           <select id="langHint" onchange="sendLangMode()" class="bg-slate-950/90 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-300 focus:outline-none focus:border-indigo-500">
-            <option value="hi-IN">Auto (Hindi + English)</option>
-            <option value="en-IN">English (India)</option>
+            <option value="auto">Auto-Detect (99 Languages + English)</option>
+            <option value="hi-IN">Hindi + English (हिन्दी)</option>
+            <option value="kn-IN">Kannada + English (ಕನ್ನಡ)</option>
+            <option value="ta-IN">Tamil + English (தமிழ்)</option>
+            <option value="te-IN">Telugu + English (తెలుగు)</option>
+            <option value="mr-IN">Marathi + English (मराठी)</option>
+            <option value="bn-IN">Bengali + English (বাংলা)</option>
+            <option value="gu-IN">Gujarati + English (ગુજરાતી)</option>
+            <option value="ml-IN">Malayalam + English (മലയാളം)</option>
+            <option value="pa-IN">Punjabi + English (ਪੰਜਾਬੀ)</option>
+            <option value="ur-IN">Urdu + English (اردو)</option>
+            <option value="en-IN">English Only</option>
+            <option value="es-ES">Spanish + English (Español)</option>
+            <option value="fr-FR">French + English (Français)</option>
+            <option value="de-DE">German + English (Deutsch)</option>
+            <option value="ar-SA">Arabic + English (العربية)</option>
+            <option value="ja-JP">Japanese + English (日本語)</option>
           </select>
         </div>
 
@@ -78,16 +93,11 @@
           <span id="wordCount" class="text-xs font-mono text-slate-400">0 words</span>
         </div>
 
-        <!-- Live Transcript Box + Instant Interim Preview -->
+        <!-- Live Transcript Box -->
         <div class="relative space-y-2">
-          <textarea id="liveBox" rows="6" oninput="updateStats()"
-            placeholder="Click 'Start Speaking' and talk naturally in Hindi, English, or Hinglish..."
+          <textarea id="liveBox" rows="6" oninput="handleManualEdit()"
+            placeholder="Click 'Start Speaking' and talk naturally in English + any other language..."
             class="w-full bg-slate-950/90 border border-slate-800 rounded-xl p-4 text-base text-slate-100 leading-relaxed placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition resize-none"></textarea>
-
-          <div id="interimBar" class="hidden items-center gap-2 text-xs text-indigo-300 bg-indigo-950/50 border border-indigo-500/30 rounded-lg px-3 py-2">
-            <span class="animate-pulse text-indigo-400">●</span>
-            <span id="interimText" class="italic truncate">Listening...</span>
-          </div>
         </div>
 
         <!-- Action Controls -->
@@ -134,7 +144,51 @@
   <script>
     let ws, audioCtx, processor, source, analyser, stream, recognition;
     let startTime, timerInterval, animFrame, flushResolver;
+    let isStopping = false;
+    let committedText = "";
+    let interimText = "";
+    let whisperChunks = [];
     let detectedLangs = new Set();
+
+    const HINGLISH_MAP = {
+      main: "मैं", mein: "में", hum: "हम", tum: "तुम", aap: "आप",
+      mera: "मेरा", meri: "मेरी", mere: "मेरे", mujhe: "मुझे",
+      hai: "है", hain: "हैं", hoon: "हूँ", hun: "हूँ", ho: "हो",
+      kar: "कर", karo: "करो", karna: "करना", raha: "रहा", rahi: "रही",
+      kya: "क्या", kyun: "क्यों", kaise: "कैसे", kahan: "कहाँ", kab: "कब",
+      nahi: "नहीं", nahin: "नहीं", aur: "और", bhi: "भी", toh: "तो",
+      se: "से", ko: "को", ka: "का", ki: "की", ke: "के", par: "पर",
+      abhi: "अभी", bahut: "बहुत", achha: "अच्छा", theek: "ठीक", baat: "बात",
+      namaste: "नमस्ते", dhanyavad: "धन्यवाद", shukriya: "शुक्रिया", hindi: "हिंदी"
+    };
+
+    const KANGLISH_MAP = {
+      naanu: "ನಾನು", nanu: "ನಾನು", nanna: "ನನ್ನ", nanage: "ನನಗೆ",
+      neevu: "ನೀವು", nivu: "ನೀವು", nimma: "ನಿಮ್ಮ", nimage: "ನಿಮಗೆ",
+      hesaru: "ಹೆಸರು", hegiddira: "ಹೇಗಿದ್ದೀರಾ", chennagiddini: "ಚೆನ್ನಾಗಿದ್ದೀನಿ",
+      iddini: "ಇದ್ದೀನಿ", iddene: "ಇದ್ದೇನೆ", ide: "ಇದೆ", illa: "ಇಲ್ಲ",
+      howdu: "ಹೌದು", haudu: "ಹೌದು", sari: "ಸರಿ", gottu: "ಗೊತ್ತು", gottilla: "ಗೊತ್ತಿಲ್ಲ",
+      bengalurinalli: "ಬೆಂಗಳೂರಿನಲ್ಲಿ", bengaluru: "ಬೆಂಗಳೂರು", mane: "ಮನೆ", kelasa: "ಕೆಲಸ",
+      oota: "ಊಟ", neeru: "ನೀರು", banni: "ಬನ್ನಿ", hogi: "ಹೋಗಿ", maadi: "ಮಾಡಿ",
+      heli: "ಹೇಳಿ", yaake: "ಯಾಕೆ", elli: "ಎಲ್ಲಿ", yaavaga: "ಯಾವಾಗ", eshtu: "ಎಷ್ಟು",
+      tumba: "ತುಂಬಾ", swalpa: "ಸ್ವಲ್ಪ", eega: "ಈಗ", namaskara: "ನಮಸ್ಕಾರ", kannada: "ಕನ್ನಡ"
+    };
+
+    function formatLiveScript(text) {
+      const mode = document.getElementById("langHint").value;
+      if (mode === "en-IN") return text;
+      return text.split(" ").map((tok, idx) => {
+        const m = tok.match(/^([^A-Za-z]*)([A-Za-z]+)([^A-Za-z]*)$/);
+        if (!m) return tok;
+        const [, pre, word, suf] = m;
+        const low = word.toLowerCase();
+        if (low === "hi" && idx === 0) return tok;
+        if (mode === "kn-IN" && KANGLISH_MAP[low]) return `${pre}${KANGLISH_MAP[low]}${suf}`;
+        if ((mode === "hi-IN" || mode === "auto") && HINGLISH_MAP[low]) return `${pre}${HINGLISH_MAP[low]}${suf}`;
+        if (mode === "auto" && KANGLISH_MAP[low]) return `${pre}${KANGLISH_MAP[low]}${suf}`;
+        return tok;
+      }).join(" ");
+    }
 
     function showToast(msg) {
       const t = document.getElementById("toast");
@@ -143,14 +197,27 @@
       setTimeout(() => t.classList.add("opacity-0"), 2500);
     }
 
-    function updateStats() {
-      const words = document.getElementById("liveBox").value.trim().split(/\s+/).filter(Boolean).length;
+    function renderBox() {
+      const box = document.getElementById("liveBox");
+      box.value = [committedText, interimText].filter(Boolean).join(" ").trim();
+      const words = box.value.trim().split(/\s+/).filter(Boolean).length;
+      document.getElementById("wordCount").textContent = `${words} word${words === 1 ? "" : "s"}`;
+    }
+
+    function handleManualEdit() {
+      committedText = document.getElementById("liveBox").value.trim();
+      interimText = "";
+      const words = committedText.split(/\s+/).filter(Boolean).length;
       document.getElementById("wordCount").textContent = `${words} word${words === 1 ? "" : "s"}`;
     }
 
     function sendLangMode() {
+      const lang = document.getElementById("langHint").value;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send("LANG:" + document.getElementById("langHint").value);
+        ws.send("LANG:" + lang);
+      }
+      if (recognition) {
+        recognition.lang = "en-IN";
       }
     }
 
@@ -162,9 +229,11 @@
     }
 
     function clearLiveText() {
+      committedText = "";
+      interimText = "";
+      whisperChunks = [];
       document.getElementById("liveBox").value = "";
-      document.getElementById("interimText").textContent = "";
-      updateStats();
+      document.getElementById("wordCount").textContent = "0 words";
     }
 
     function drawVisualizer() {
@@ -194,12 +263,13 @@
 
     async function startRecording() {
       try {
+        isStopping = false;
         detectedLangs.clear();
-        document.getElementById("interimText").textContent = "";
+        whisperChunks = [];
+        interimText = "";
+        const selectedLang = document.getElementById("langHint").value;
         const proto = location.protocol === "https:" ? "wss:" : "ws:";
-        ws = new WebSocket(`${proto}//${location.host}/ws/transcribe`);
-
-        ws.onopen = () => sendLangMode();
+        ws = new WebSocket(`${proto}//${location.host}/ws/transcribe?lang=${encodeURIComponent(selectedLang)}`);
 
         ws.onmessage = (event) => {
           const data = JSON.parse(event.data);
@@ -208,10 +278,17 @@
             return;
           }
           if (data.text) {
-            const box = document.getElementById("liveBox");
-            box.value = (box.value + " " + data.text).trim();
+            whisperChunks.push(data.text.trim());
             if (data.language) detectedLangs.add(data.language);
-            updateStats();
+            // If Whisper produced native non-Latin script for languages without a client
+            // transliteration map (e.g., Tamil, Telugu, Marathi, Bengali, Arabic, Japanese),
+            // display Whisper's bilingual output directly in the box.
+            const hasNativeScript = /[^\x00-\x7F]/.test(data.text);
+            if (!recognition || hasNativeScript) {
+              committedText = whisperChunks.join(" ").trim();
+              interimText = "";
+              renderBox();
+            }
           }
         };
 
@@ -250,22 +327,27 @@
           recognition = new SpeechRec();
           recognition.continuous = true;
           recognition.interimResults = true;
-          recognition.lang = document.getElementById("langHint").value;
+          recognition.lang = "en-IN";
           recognition.onresult = (e) => {
-            let interim = "";
+            let finalPart = "";
+            let livePart = "";
             for (let i = e.resultIndex; i < e.results.length; i++) {
-              interim += e.results[i][0].transcript;
+              const piece = formatLiveScript(e.results[i][0].transcript.trim());
+              if (e.results[i].isFinal) {
+                finalPart += (finalPart ? " " : "") + piece;
+              } else {
+                livePart += (livePart ? " " : "") + piece;
+              }
             }
-            if (interim.trim()) {
-              const bar = document.getElementById("interimBar");
-              bar.classList.remove("hidden");
-              bar.classList.add("flex");
-              document.getElementById("interimText").textContent = interim.trim();
+            if (finalPart) {
+              committedText = (committedText + " " + finalPart).trim();
             }
+            interimText = livePart.trim();
+            renderBox();
           };
           recognition.onerror = () => {};
           recognition.onend = () => {
-            if (!document.getElementById("stopBtn").disabled) {
+            if (!isStopping && !document.getElementById("stopBtn").disabled) {
               try { recognition.start(); } catch (_) {}
             }
           };
@@ -292,65 +374,79 @@
     }
 
     async function stopAndSave() {
+      if (isStopping) return;
+      isStopping = true;
+
+      const stopBtn = document.getElementById("stopBtn");
+      const startBtn = document.getElementById("startBtn");
+      stopBtn.disabled = true;
+
+      const boxSnapshot = document.getElementById("liveBox").value.trim();
+
       clearInterval(timerInterval);
       cancelAnimationFrame(animFrame);
       if (recognition) { try { recognition.stop(); } catch (_) {} }
-      if (processor) processor.disconnect();
-      if (source) source.disconnect();
-      if (stream) stream.getTracks().forEach(t => t.stop());
-      if (audioCtx) audioCtx.close();
+      if (processor) { try { processor.disconnect(); } catch (_) {} }
+      if (source) { try { source.disconnect(); } catch (_) {} }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); }
+      if (audioCtx && audioCtx.state !== "closed") { try { audioCtx.close(); } catch (_) {} }
 
       document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-amber-400 animate-pulse";
-      document.getElementById("statusText").textContent = "Finalizing...";
+      document.getElementById("statusText").textContent = "Saving...";
 
-      // Flush any trailing audio still buffered on the server before closing WebSocket
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send("FLUSH");
         await Promise.race([
           new Promise(res => { flushResolver = res; }),
-          new Promise(res => setTimeout(res, 4000))
+          new Promise(res => setTimeout(res, 1500))
         ]);
-        ws.close();
+        try { ws.close(); } catch (_) {}
       }
 
-      const startBtn = document.getElementById("startBtn");
+      const finalText = (boxSnapshot || whisperChunks.join(" ")).trim();
       startBtn.disabled = false;
       startBtn.classList.remove("recording-ring");
-      document.getElementById("stopBtn").disabled = true;
-      document.getElementById("interimBar").classList.add("hidden");
 
-      // Fallback to live preview text if Faster-Whisper buffer was too short
-      const box = document.getElementById("liveBox");
-      const fallbackText = document.getElementById("interimText").textContent.trim();
-      if (!box.value.trim() && fallbackText && fallbackText !== "Listening...") {
-        box.value = fallbackText;
-        updateStats();
-      }
-
-      const text = box.value.trim();
-      if (!text) {
+      if (!finalText) {
         document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-slate-500";
         document.getElementById("statusText").textContent = "Ready";
         showToast("No speech detected");
+        isStopping = false;
         return;
       }
 
-      const duration = ((Date.now() - startTime) / 1000).toFixed(1);
-      await fetch("/api/transcriptions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: document.getElementById("sessionTitle").value.trim() || "Voice Note",
-          transcript_text: text,
-          detected_languages: Array.from(detectedLangs).join(", ") || "hi/en",
-          duration_seconds: parseFloat(duration)
-        })
-      });
+      const selectedLang = document.getElementById("langHint").value;
+      const defaultLangTag = selectedLang === "auto" ? "multilingual" : selectedLang.split("-")[0] + " + en";
+      const duration = startTime ? ((Date.now() - startTime) / 1000).toFixed(1) : "0.0";
 
-      document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-indigo-400";
-      document.getElementById("statusText").textContent = "Saved";
-      showToast("Saved transcription to PostgreSQL");
-      loadHistory();
+      try {
+        const res = await fetch("/api/transcriptions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: document.getElementById("sessionTitle").value.trim() || "Voice Note",
+            transcript_text: finalText,
+            detected_languages: Array.from(detectedLangs).join(", ") || defaultLangTag,
+            duration_seconds: parseFloat(duration)
+          })
+        });
+
+        if (!res.ok) throw new Error("Server returned " + res.status);
+
+        document.getElementById("sessionTitle").value = "";
+        clearLiveText();
+        document.getElementById("timerDisplay").textContent = "00:00";
+        document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-indigo-400";
+        document.getElementById("statusText").textContent = "Saved";
+        showToast("Saved transcription to PostgreSQL");
+        await loadHistory();
+      } catch (err) {
+        document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-rose-400";
+        document.getElementById("statusText").textContent = "Save Error";
+        showToast("Failed to save: " + err.message);
+      } finally {
+        isStopping = false;
+      }
     }
 
     async function loadHistory() {

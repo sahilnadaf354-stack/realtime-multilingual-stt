@@ -47,10 +47,10 @@ async def websocket_transcribe(websocket: WebSocket):
     speech_buffer = bytearray()
     has_speech = False
     silent_frames = 0
-    lang_mode = "hi-IN"
+    lang_mode = websocket.query_params.get("lang", "hi-IN")
 
     BYTES_PER_SEC = 16000 * 2  # 32,000 bytes/sec
-    MAX_BUFFER = BYTES_PER_SEC * 10
+    MAX_BUFFER = BYTES_PER_SEC * 8
 
     try:
         while True:
@@ -91,8 +91,8 @@ async def websocket_transcribe(websocket: WebSocket):
                 silent_frames += 1
                 speech_buffer.extend(data)
 
-            # Flush when speaker pauses (~0.5s) or hits 10s
-            if has_speech and (silent_frames >= 4 or len(speech_buffer) >= MAX_BUFFER):
+            # Flush when speaker pauses (~0.4s) or hits 8s
+            if has_speech and (silent_frames >= 3 or len(speech_buffer) >= MAX_BUFFER):
                 chunk = bytes(speech_buffer)
                 speech_buffer.clear()
                 has_speech = False
@@ -106,6 +106,12 @@ async def websocket_transcribe(websocket: WebSocket):
 
 @app.post("/api/transcriptions", status_code=201)
 def create_transcription(payload: TranscriptionCreate, db: Session = Depends(get_db)):
+    base_title = (payload.title or "Voice Note").strip()
+    existing = db.query(models.Transcription).filter(models.Transcription.title == base_title).first()
+    if existing:
+        count = db.query(models.Transcription).filter(models.Transcription.title.ilike(f"{base_title}%")).count()
+        payload.title = f"{base_title} ({count + 1})"
+
     record = models.Transcription(**payload.model_dump())
     db.add(record)
     db.commit()
