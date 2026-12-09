@@ -4,7 +4,7 @@ import numpy as np
 from faster_whisper import WhisperModel
 
 model = WhisperModel(
-    "small",
+    "tiny",
     device="cpu",
     compute_type="int8",
     cpu_threads=min(4, os.cpu_count() or 2),
