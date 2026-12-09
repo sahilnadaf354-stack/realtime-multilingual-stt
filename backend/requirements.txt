@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+websockets
+faster-whisper
+numpy
+sqlalchemy
+psycopg2-binary
+python-dotenv
+requests
